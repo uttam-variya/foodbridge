@@ -1,0 +1,248 @@
+{
+  "info": {
+    "_postman_id": "f1a2b3c4-d5e6-4f70-8a91-b2c3d4e5f607",
+    "name": "Food Donation API",
+    "description": "Food Waste Reuse Backend (MERN).\n\nSetup:\n1. Start the server: `npm run dev`\n2. Run the \"Login\" request — its Tests script saves the returned token to the collection variable `{{token}}` automatically.\n3. All protected routes use the `Authorization: Bearer {{token}}` header (both `Bearer <token>` and raw `<token>` are accepted by the server).\n4. Role notes: Add Food requires a `donor`; List Foods requires `ngo` or `admin`; Accept Food requires `ngo`; Complete and Delete Food are open to any logged-in role.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register User",
+          "event": [],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\",\n  \"password\": \"secret123\",\n  \"role\": \"donor\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register"]
+            },
+            "description": "Register a new user.\n\n`role` is optional (defaults to `donor`). Allowed: donor | ngo | admin\n\nResponses:\n- 201: User registered\n- 400: User already exists / invalid fields"
+          },
+          "response": []
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.token) {",
+                  "  pm.collectionVariables.set(\"token\", json.token);",
+                  "  console.log(\"Token saved:\", json.token);",
+                  "} else {",
+                  "  console.log(\"Login failed:\", json.message);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\",\n  \"password\": \"secret123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            },
+            "description": "Log in and get a JWT token.\n\nThe Tests script automatically saves the token to the collection variable `{{token}}`, used by the food routes.\n\nUse a donor account to test Add Food, and an NGO account to test List/Accept Food (re-login to switch tokens)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Food",
+      "item": [
+        {
+          "name": "Add Food",
+          "event": [],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Veggie Pulao\",\n  \"quantity\": \"10 plates\",\n  \"location\": \"Pune, Maharashtra\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/food/add",
+              "host": ["{{baseUrl}}"],
+              "path": ["food", "add"]
+            },
+            "description": "Donor adds food for donation. Requires `donor` role.\n\n`status` defaults to `available`; `donor` is set automatically from the token.\n\nErrors: 401 No/Invalid token · 403 Access denied"
+          },
+          "response": []
+        },
+        {
+          "name": "List Foods",
+          "event": [],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/food/",
+              "host": ["{{baseUrl}}"],
+              "path": ["food"]
+            },
+            "description": "List all available foods with the donor's name and email populated. Requires `ngo` or `admin` role.\n\nErrors: 401 No/Invalid token · 403 Access denied"
+          },
+          "response": []
+        },
+        {
+          "name": "Accept Food",
+          "event": [],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/food/accept/:id",
+              "host": ["{{baseUrl}}"],
+              "path": ["food", "accept", ":id"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The food item's _id (copy from List Foods response)"
+                }
+              ]
+            },
+            "description": "NGO accepts a food item — sets `status` to `accepted`. Requires `ngo` role.\n\nSet the `:id` path variable to the `_id` of a food from the List Foods response.\n\nErrors: 400 Invalid request data (bad id) · 401 No/Invalid token · 403 Access denied · 404 Food not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Complete Food",
+          "event": [],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/food/complete/:id",
+              "host": ["{{baseUrl}}"],
+              "path": ["food", "complete", ":id"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The food item's _id (copy from List Foods response)"
+                }
+              ]
+            },
+            "description": "Mark a food item as delivered — sets `status` to `completed`. Open to any logged-in role.\n\nSet the `:id` path variable to the `_id` of a food from the List Foods response.\n\nErrors: 400 Invalid request data (bad id) · 401 No/Invalid token · 404 Food not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Food",
+          "event": [],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/food/:id",
+              "host": ["{{baseUrl}}"],
+              "path": ["food", ":id"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The food item's _id to delete (copy from List Foods response)"
+                }
+              ]
+            },
+            "description": "Delete a food item permanently. Open to any logged-in role.\n\nSet the `:id` path variable to the `_id` of a food from the List Foods response.\n\nResponses: 200 { success: true, message: \"Food deleted\" } · 400 Invalid request data (bad id) · 401 No/Invalid token · 404 Food not found"
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
