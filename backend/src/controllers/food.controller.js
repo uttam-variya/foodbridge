@@ -50,7 +50,8 @@ exports.addFood = async (req, res, next) => {
     res.status(201).json({
       success: true,
       message: "Food added",
-      data: food
+      data: food,
+      warnings: req.warnings || []
     });
   } catch (err) {
     next(err);
@@ -429,7 +430,8 @@ exports.updateFood = async (req, res, next) => {
     res.json({
       success: true,
       message: "Food updated",
-      data: saved
+      data: saved,
+      warnings: req.warnings || []
     });
   } catch (err) {
     next(err);
