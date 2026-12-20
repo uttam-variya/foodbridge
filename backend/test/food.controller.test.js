@@ -1,14 +1,5 @@
 "use strict";
 
-// Unit tests for the role-aware food controller behaviour — getFoods,
-// acceptFood and foodStats. Runs with Node's built-in test runner:
-//
-//   npm test          (i.e. node --test)
-//
-// The controllers are tested in isolation by stubbing the mongoose model
-// statics (Food.find / findById / findOneAndUpdate / aggregate /
-// countDocuments, User.countDocuments) — no database required.
-
 const { test, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 
@@ -20,18 +11,18 @@ const {
   foodStats
 } = require("../src/controllers/food.controller");
 
-// --- Test doubles ---------------------------------------------------------
-
-// Chainable thenable mimicking a mongoose query: .populate().sort() then awaited.
 const chain = (value) => ({
   populate: () => chain(value),
   sort: () => chain(value),
+  skip: () => chain(value),
+  limit: () => chain(value),
   then: (resolve) => resolve(value)
 });
 
-// Fake food document with the instance methods the controller calls.
 const doc = (overrides = {}) => ({
   _id: "food1",
+  title: "Test food",
+  donor: { _id: "donor1" },
   status: "pending",
   acceptedBy: null,
   populate: async () => undefined,
@@ -62,8 +53,6 @@ const next = (err) => {
   if (err) throw err;
 };
 
-// --- Save & restore model statics ----------------------------------------
-
 const originals = {
   foodFind: Food.find,
   foodFindById: Food.findById,
@@ -91,8 +80,6 @@ afterEach(() => {
   User.countDocuments = originals.userCount;
 });
 
-// --- getFoods: role-aware listing ----------------------------------------
-
 test("getFoods: admin sees every donation", async () => {
   const foods = [{ _id: "a" }, { _id: "b" }];
   let capturedFilter = null;
@@ -100,26 +87,22 @@ test("getFoods: admin sees every donation", async () => {
     capturedFilter = filter;
     return chain(foods);
   };
-
   const res = mockRes();
   await getFoods(mockReq({ user: { id: "admin1", role: "admin" } }), res, next);
-
   assert.deepEqual(capturedFilter, {});
   assert.equal(res.body.success, true);
   assert.deepEqual(res.body.data, foods);
 });
 
-test("getFoods: volunteer sees pending donations", async () => {
+test("getFoods: volunteer sees only assigned donations", async () => {
   let capturedFilter = null;
   Food.find = (filter) => {
     capturedFilter = filter;
-    return chain([{ _id: "f1", status: "pending" }]);
+    return chain([{ _id: "f1", status: "accepted", volunteer: "v1" }]);
   };
-
   const res = mockRes();
   await getFoods(mockReq({ user: { id: "v1", role: "volunteer" } }), res, next);
-
-  assert.deepEqual(capturedFilter, { status: "pending", hiddenBy: { $ne: "v1" } });
+  assert.deepEqual(capturedFilter, { volunteer: "v1" });
   assert.equal(res.body.data.length, 1);
 });
 
@@ -129,9 +112,7 @@ test("getFoods: ngo sees pending donations", async () => {
     capturedFilter = filter;
     return chain([]);
   };
-
   await getFoods(mockReq({ user: { id: "n1", role: "ngo" } }), mockRes(), next);
-
   assert.deepEqual(capturedFilter, { status: "pending", hiddenBy: { $ne: "n1" } });
 });
 
@@ -141,9 +122,7 @@ test("getFoods: donor sees only their own donations", async () => {
     capturedFilter = filter;
     return chain([]);
   };
-
   await getFoods(mockReq({ user: { id: "d1", role: "donor" } }), mockRes(), next);
-
   assert.deepEqual(capturedFilter, { donor: "d1" });
 });
 
@@ -153,10 +132,8 @@ test("getFoods: status query narrows the admin listing", async () => {
     capturedFilter = filter;
     return chain([]);
   };
-
   const req = mockReq({ user: { id: "admin1", role: "admin" }, query: { status: "pending" } });
   await getFoods(req, mockRes(), next);
-
   assert.deepEqual(capturedFilter, { status: "pending" });
 });
 
@@ -166,14 +143,10 @@ test("getFoods: invalid status query is ignored", async () => {
     capturedFilter = filter;
     return chain([]);
   };
-
   const req = mockReq({ user: { id: "admin1", role: "admin" }, query: { status: "bogus" } });
   await getFoods(req, mockRes(), next);
-
   assert.deepEqual(capturedFilter, {});
 });
-
-// --- acceptFood -----------------------------------------------------------
 
 test("acceptFood: volunteer can accept a pending donation", async () => {
   Food.findById = async () => doc({ status: "pending" });
@@ -182,11 +155,9 @@ test("acceptFood: volunteer can accept a pending donation", async () => {
     capturedUpdate = { query, update };
     return doc({ status: "accepted", acceptedBy: "v1" });
   };
-
   const req = mockReq({ user: { id: "v1", role: "volunteer" }, params: { id: "f1" } });
   const res = mockRes();
   await acceptFood(req, res, next);
-
   assert.equal(res.body.success, true);
   assert.equal(res.body.data.status, "accepted");
   assert.equal(res.body.data.acceptedBy, "v1");
@@ -195,20 +166,16 @@ test("acceptFood: volunteer can accept a pending donation", async () => {
 
 test("acceptFood: 404 when the donation does not exist", async () => {
   Food.findById = async () => null;
-
   const res = mockRes();
   await acceptFood(mockReq({ params: { id: "nope" } }), res, next);
-
   assert.equal(res.statusCode, 404);
   assert.equal(res.body.success, false);
 });
 
 test("acceptFood: 400 when the donation was already claimed", async () => {
   Food.findById = async () => doc({ status: "accepted" });
-
   const res = mockRes();
   await acceptFood(mockReq({ params: { id: "f1" } }), res, next);
-
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /already been claimed/);
 });
@@ -216,15 +183,11 @@ test("acceptFood: 400 when the donation was already claimed", async () => {
 test("acceptFood: 400 when another user wins the race", async () => {
   Food.findById = async () => doc({ status: "pending" });
   Food.findOneAndUpdate = async () => null;
-
   const res = mockRes();
   await acceptFood(mockReq({ params: { id: "f1" } }), res, next);
-
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /just claimed/);
 });
-
-// --- foodStats ------------------------------------------------------------
 
 test("foodStats: reports donor, ngo and volunteer counts", async () => {
   Food.aggregate = async () => [
@@ -235,10 +198,8 @@ test("foodStats: reports donor, ngo and volunteer counts", async () => {
   Food.countDocuments = async () => 6;
   const byRole = { donor: 4, ngo: 2, volunteer: 1 };
   User.countDocuments = async (filter) => byRole[filter.role] || 0;
-
   const res = mockRes();
   await foodStats(mockReq({ user: { id: "admin1", role: "admin" } }), res, next);
-
   assert.equal(res.body.data.total, 6);
   assert.deepEqual(res.body.data.status, { pending: 3, accepted: 2, completed: 1 });
   assert.deepEqual(res.body.data.users, { donor: 4, ngo: 2, volunteer: 1 });
@@ -248,10 +209,8 @@ test("foodStats: counts stay zero when the database is empty", async () => {
   Food.aggregate = async () => [];
   Food.countDocuments = async () => 0;
   User.countDocuments = async () => 0;
-
   const res = mockRes();
   await foodStats(mockReq({ user: { id: "admin1", role: "admin" } }), res, next);
-
   assert.equal(res.body.data.total, 0);
   assert.deepEqual(res.body.data.status, { pending: 0, accepted: 0, completed: 0 });
   assert.deepEqual(res.body.data.users, { donor: 0, ngo: 0, volunteer: 0 });
