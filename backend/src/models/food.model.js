@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { applyFoodValidators } = require("../validators/foodMongooseValidator");
 
 const foodSchema = new mongoose.Schema({
   title: {
@@ -66,6 +67,8 @@ const foodSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: "User"
   }]
-}, { timestamps: true });
+}, { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } });
+
+applyFoodValidators(foodSchema);
 
 module.exports = mongoose.model("Food", foodSchema);
